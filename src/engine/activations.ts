@@ -76,6 +76,26 @@ export const ACTIVATIONS: Record<ActivationName, ActivationFunction> = {
     apply: (z) => (z >= 0 ? 1 : 0),
     range: [0, 1],
   },
+  symHardLimit: {
+    name: 'symHardLimit',
+    label: 'Symmetric Hard Limit',
+    formula: 'f(z) = +1 if z ≥ 0, else −1',
+    description:
+      'A bipolar hard decision. It returns exactly −1 or +1; backpropagation uses the perceptron convention f′(z) = 1.',
+    derivative: () => 1,
+    apply: (z) => (z >= 0 ? 1 : -1),
+    range: [-1, 1],
+  },
+  symSaturatedLinear: {
+    name: 'symSaturatedLinear',
+    label: 'Symmetric Saturated Linear',
+    formula: 'f(z) = −1 (z ≤ −1), z (−1 < z < 1), +1 (z ≥ 1)',
+    description:
+      'Passes values through between −1 and +1, then clips at those limits. Its gradient is zero in the saturated regions.',
+    derivative: (output) => (output > -1 && output < 1 ? 1 : 0),
+    apply: (z) => Math.max(-1, Math.min(1, z)),
+    range: [-1, 1],
+  },
   linear: {
     name: 'linear',
     label: 'Linear',

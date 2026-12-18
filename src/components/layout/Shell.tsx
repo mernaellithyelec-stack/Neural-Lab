@@ -37,6 +37,15 @@ export const NAV_ITEMS: NavItem[] = [
     subtitle: 'Add neurons, wire connections, edit weights and biases',
   },
   {
+    id: 'custom',
+    group: 'workbench',
+    label: 'Custom Problems',
+    short: 'Custom',
+    icon: 'sliders',
+    title: 'Custom Problems',
+    subtitle: 'Enter your own examples, train weights or calculate outputs',
+  },
+  {
     id: 'simulator',
     group: 'workbench',
     label: '3D Simulator',

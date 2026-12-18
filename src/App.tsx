@@ -6,6 +6,7 @@ import { EASE, Skeleton } from './components/ui/primitives';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const NetworkBuilder = lazy(() => import('./pages/NetworkBuilder'));
+const CustomProblems = lazy(() => import('./pages/CustomProblems'));
 const Simulator = lazy(() => import('./pages/Simulator'));
 const TrainingLab = lazy(() => import('./pages/TrainingLab'));
 const XorChallenge = lazy(() => import('./pages/XorChallenge'));
@@ -61,6 +62,7 @@ function useAnimateRoutes(): boolean {
 const PAGES: Record<PageId, LazyExoticComponent<ComponentType>> = {
   dashboard: Dashboard,
   builder: NetworkBuilder,
+  custom: CustomProblems,
   simulator: Simulator,
   training: TrainingLab,
   xor: XorChallenge,

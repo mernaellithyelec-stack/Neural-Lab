@@ -3,7 +3,15 @@
  * The engine is intentionally free of any React / Three.js dependency.
  */
 
-export type ActivationName = 'sigmoid' | 'tanh' | 'relu' | 'leakyRelu' | 'step' | 'linear';
+export type ActivationName =
+  | 'sigmoid'
+  | 'tanh'
+  | 'relu'
+  | 'leakyRelu'
+  | 'step'
+  | 'symHardLimit'
+  | 'symSaturatedLinear'
+  | 'linear';
 
 export type LayerKind = 'input' | 'hidden' | 'output';
 
