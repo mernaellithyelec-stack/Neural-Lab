@@ -6,7 +6,7 @@ import { InputPanel, ViewOptionsPanel } from '../components/panels/BuilderPanels
 import { NeuronInspector } from '../components/panels/InspectorPanels';
 import { ExplainPanel } from '../components/panels/ExplainPanel';
 import { TrainingControls } from '../components/panels/TrainingPanels';
-import { Badge, Button, EASE, Panel, Segmented } from '../components/ui/primitives';
+import { Badge, Button, EASE, Panel, Segmented, Select } from '../components/ui/primitives';
 import { Icon } from '../components/ui/icons';
 import { PALETTE, formatNumber } from '../lib/colors';
 import { fmt } from '../engine';
@@ -19,6 +19,9 @@ export default function SimulatorPage() {
   const runForward = useLab((s) => s.runForward);
   const resetCamera = useLab((s) => s.resetCamera);
   const threshold = useLab((s) => s.config.threshold);
+  const datasetId = useLab((s) => s.datasetId);
+  const savedProblems = useLab((s) => s.savedProblems);
+  const loadDataset = useLab((s) => s.loadDataset);
 
   const [tab, setTab] = useState<'signal' | 'neuron' | 'view' | 'train'>('signal');
   const [drawer, setDrawer] = useState(true);
@@ -30,6 +33,12 @@ export default function SimulatorPage() {
         overlay={
           <>
             <div className="pointer-events-auto absolute left-3 top-3 flex flex-wrap items-center gap-2">
+              {savedProblems.length > 0 ? <div className="w-48"><Select
+                label="Saved problem"
+                value={savedProblems.some((problem) => problem.id === datasetId) ? datasetId : ''}
+                options={[{ value: '', label: 'Current network' }, ...savedProblems.map((problem) => ({ value: problem.id, label: problem.name }))]}
+                onChange={(id) => { if (id) loadDataset(id); }}
+              /></div> : null}
               <span className="chip">
                 {engine.neuronCount} neurons · {engine.connectionCount} wires
               </span>

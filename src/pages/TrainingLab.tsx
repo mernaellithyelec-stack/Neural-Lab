@@ -22,6 +22,7 @@ export default function TrainingLabPage() {
   const lastForward = useLab((s) => s.lastForward);
   const inputs = useLab((s) => s.inputs);
   const datasetId = useLab((s) => s.datasetId);
+  const savedProblems = useLab((s) => s.savedProblems);
   const threshold = useLab((s) => s.config.threshold);
   const runForward = useLab((s) => s.runForward);
   const autoLayout = useLab((s) => s.autoLayout);
@@ -45,7 +46,7 @@ export default function TrainingLabPage() {
               <Workspace
                 overlay={
                   <div className="pointer-events-auto absolute left-3 top-3 flex flex-wrap items-center gap-2">
-                    <span className="chip">{datasetId.toUpperCase()} · {engine.isFullyConnected() ? 'dense' : 'custom'}</span>
+                    <span className="chip">{savedProblems.find((problem) => problem.id === datasetId)?.name ?? datasetId.toUpperCase()} · {engine.isFullyConnected() ? 'dense' : 'custom'}</span>
                     <span className={`chip ${training.status === 'running' ? 'text-lab-accent' : ''}`}>
                       epoch {training.epoch} · loss {fmt(training.loss, 5)} · acc {Math.round(training.accuracy * 100)}%
                     </span>
