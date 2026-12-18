@@ -15,6 +15,7 @@ export function EssentialsPanel() {
   const spec = useLab((s) => s.spec);
   const engine = useLab((s) => s.engine);
   const datasetId = useLab((s) => s.datasetId);
+  const savedProblems = useLab((s) => s.savedProblems);
   const samples = useLab((s) => s.samples);
   const inputs = useLab((s) => s.inputs);
   const config = useLab((s) => s.config);
@@ -35,7 +36,12 @@ export function EssentialsPanel() {
   const resetTraining = useLab((s) => s.resetTraining);
   const toggleUi = useLab((s) => s.toggleUi);
 
-  const dataset = availableDatasets.find((item) => item.id === datasetId) ?? availableDatasets[0];
+  const tasks = [
+    ...availableDatasets,
+    ...savedProblems.map((problem) => ({ id: problem.id, name: problem.name, description: 'Saved custom problem.', samples: problem.samples })),
+  ];
+  const dataset = tasks.find((item) => item.id === datasetId) ?? tasks[0];
+  const datasetHeaders = availableDatasets.find((item) => item.id === datasetId)?.headers ?? inputs.map((_, index) => `X${index + 1}`);
   // 0/1 tasks get click-friendly switches; continuous ones keep their real range.
   const isBinary = (values: number[]) => values.every((value) => value === 0 || value === 1);
   const allInputs = samples.flatMap((sample) => sample.inputs);
@@ -72,7 +78,7 @@ export function EssentialsPanel() {
         <div>
           <StepHeading index={1} title="Choose a task" hint="the network is rebuilt to fit it" />
           <div className="flex flex-wrap gap-1.5">
-            {availableDatasets.map((item) => {
+            {tasks.map((item) => {
               const active = item.id === dataset.id;
               return (
                 <button
@@ -155,7 +161,7 @@ export function EssentialsPanel() {
             {inputs.map((value, index) => (
               <div key={`input-${index}`} className="flex items-center gap-2">
                 <span className="w-10 shrink-0 font-mono text-[10.5px] uppercase tracking-[0.16em] text-lab-muted">
-                  {dataset.headers[index] ?? `x${index}`}
+                  {datasetHeaders[index] ?? `x${index}`}
                 </span>
                 {binaryTask ? (
                   <div className="flex gap-1">

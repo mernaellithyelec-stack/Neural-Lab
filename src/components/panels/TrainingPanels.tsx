@@ -148,24 +148,33 @@ export function TrainingConfigPanel() {
   const datasetId = useLab((s) => s.datasetId);
   const samples = useLab((s) => s.samples);
   const engine = useLab((s) => s.engine);
+  const savedProblems = useLab((s) => s.savedProblems);
   const loadDataset = useLab((s) => s.loadDataset);
   const patchConfig = useLab((s) => s.patchConfig);
   const initializeNetwork = useLab((s) => s.initializeNetwork);
   const loadPreset = useLab((s) => s.loadPreset);
 
-  const dataset = availableDatasets.find((item) => item.id === datasetId) ?? availableDatasets[0];
+  const builtinDataset = availableDatasets.find((item) => item.id === datasetId);
+  const savedProblem = savedProblems.find((problem) => problem.id === datasetId);
+  const datasetName = savedProblem?.name ?? builtinDataset?.name ?? 'Custom dataset';
+  const datasetDescription = savedProblem ? 'Saved custom network and training examples.' : builtinDataset?.description ?? '';
+  const datasetInputs = savedProblem?.samples[0]?.inputs.length ?? builtinDataset?.inputs ?? engine.inputNeuronIds.length;
+  const datasetOutputs = savedProblem?.samples[0]?.target.length ?? builtinDataset?.outputs ?? engine.outputNeuronIds.length;
   const mismatch =
-    engine.inputNeuronIds.length !== dataset.inputs || engine.outputNeuronIds.length !== dataset.outputs;
+    engine.inputNeuronIds.length !== datasetInputs || engine.outputNeuronIds.length !== datasetOutputs;
 
   return (
-    <Panel title="Training configuration" subtitle={`${dataset.name} · ${samples.length} samples`} collapsible>
+    <Panel title="Training configuration" subtitle={`${datasetName} · ${samples.length} samples`} collapsible>
       <div className="space-y-3">
         <Select
           label="Dataset / task"
           value={datasetId}
-          options={availableDatasets.map((item) => ({ value: item.id, label: `${item.name} (${item.samples.length} samples)` }))}
+          options={[
+            ...availableDatasets.map((item) => ({ value: item.id, label: `${item.name} (${item.samples.length} samples)` })),
+            ...savedProblems.map((problem) => ({ value: problem.id, label: `${problem.name} (${problem.samples.length} samples)` })),
+          ]}
           onChange={loadDataset}
-          hint={mismatch ? undefined : dataset.description}
+          hint={mismatch ? undefined : datasetDescription}
         />
 
         {mismatch ? (
@@ -173,13 +182,13 @@ export function TrainingConfigPanel() {
             <p className="flex items-start gap-2 text-[11px] leading-relaxed text-lab-text">
               <Icon name="alert" size={13} className="mt-px shrink-0 text-lab-danger" />
               <span>
-                This network is {builderArchitectureLabel(engine)} but <span className="font-mono">{dataset.name}</span>{' '}
-                needs {dataset.inputs} inputs and {dataset.outputs} output(s).
+                This network is {builderArchitectureLabel(engine)} but <span className="font-mono">{datasetName}</span>{' '}
+                needs {datasetInputs} inputs and {datasetOutputs} output(s).
               </span>
             </p>
             <div className="flex flex-wrap gap-1.5">
               {availablePresets
-                .filter((preset) => preset.layerSizes[0] === dataset.inputs && preset.layerSizes[preset.layerSizes.length - 1] === dataset.outputs)
+                .filter((preset) => preset.layerSizes[0] === datasetInputs && preset.layerSizes[preset.layerSizes.length - 1] === datasetOutputs)
                 .map((preset) => (
                   <Button key={preset.id} size="sm" variant="outline" onClick={() => loadPreset(preset.id)}>
                     <Icon name="layers" size={12} />
@@ -381,15 +390,21 @@ export function StatsGrid() {
 export function DatasetPanel() {
   const datasetId = useLab((s) => s.datasetId);
   const samples = useLab((s) => s.samples);
-  const dataset = availableDatasets.find((item) => item.id === datasetId) ?? availableDatasets[0];
+  const savedProblems = useLab((s) => s.savedProblems);
+  const dataset = availableDatasets.find((item) => item.id === datasetId);
+  const savedProblem = savedProblems.find((problem) => problem.id === datasetId);
+  const headers = dataset?.headers ?? [
+    ...Array.from({ length: samples[0]?.inputs.length ?? 0 }, (_, index) => `X${index + 1}`),
+    ...Array.from({ length: samples[0]?.target.length ?? 0 }, (_, index) => `Target Y${index + 1}`),
+  ];
 
   return (
-    <Panel title="Dataset" subtitle={dataset.description} collapsible>
+    <Panel title="Dataset" subtitle={savedProblem ? `${savedProblem.name} · custom examples` : dataset?.description ?? 'Training examples'} collapsible>
       <div className="overflow-x-auto">
         <table className="w-full text-left text-[11.5px]">
           <thead className="label-xs text-[10px]">
             <tr>
-              {dataset.headers.map((header) => (
+              {headers.map((header) => (
                 <th key={header} className="py-1 pr-3 font-medium">
                   {header}
                 </th>
@@ -404,7 +419,7 @@ export function DatasetPanel() {
                     {value}
                   </td>
                 ))}
-                <td className={`py-1 pr-3 ${sample.target[0] ? 'text-lab-sage' : 'text-lab-danger'}`}>{sample.target.join(', ')}</td>
+                {sample.target.map((value, i) => <td key={`t${i}`} className={`py-1 pr-3 ${value ? 'text-lab-sage' : 'text-lab-danger'}`}>{value}</td>)}
               </tr>
             ))}
           </tbody>

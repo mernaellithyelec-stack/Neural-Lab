@@ -27,6 +27,7 @@ export function LayerManager() {
   const removeHiddenLayer = useLab((s) => s.removeHiddenLayer);
   const clearLayerConnections = useLab((s) => s.clearLayerConnections);
   const datasetId = useLab((s) => s.datasetId);
+  const samples = useLab((s) => s.samples);
   const fullyConnect = useLab((s) => s.fullyConnect);
   const autoLayout = useLab((s) => s.autoLayout);
   const selectNeuron = useLab((s) => s.selectNeuron);
@@ -35,7 +36,7 @@ export function LayerManager() {
 
   const hiddenCount = engine.hiddenLayerCount;
   const architecture = spec.layers.map((layer) => builder.layerNeurons(spec, layer.id).length).join('-');
-  const datasetInputs = availableDatasets.find((dataset) => dataset.id === datasetId)?.inputs ?? '—';
+  const datasetInputs = availableDatasets.find((dataset) => dataset.id === datasetId)?.inputs ?? samples[0]?.inputs.length ?? '—';
 
   return (
     <Panel
@@ -305,6 +306,8 @@ export function StructurePanel() {
   const exportJson = useLab((s) => s.exportJson);
   const importJson = useLab((s) => s.importJson);
   const loadXorChallenge = useLab((s) => s.loadXorChallenge);
+  const createSavedProblemFromNetwork = useLab((s) => s.createSavedProblemFromNetwork);
+  const setPage = useLab((s) => s.setPage);
   const notify = useLab((s) => s.notify);
 
   const [sizes, setSizes] = useState('2,2,1');
@@ -362,6 +365,10 @@ export function StructurePanel() {
         </div>
 
         <div className="flex flex-wrap gap-1.5 border-t border-lab-border/50 pt-2.5">
+          <Button size="sm" variant="primary" onClick={() => { createSavedProblemFromNetwork(); setPage('custom'); }}>
+            <Icon name="sliders" size={12} />
+            Save for Custom Problems
+          </Button>
           <Button size="sm" variant="outline" onClick={saveToBrowser}>
             <Icon name="save" size={12} />
             Save
