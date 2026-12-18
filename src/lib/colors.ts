@@ -122,6 +122,9 @@ export const normalizedActivation = (state: NeuronState | undefined): number => 
       return Math.min(1, Math.max(0, (state.activation + 1) / 5));
     case 'step':
       return Math.min(1, Math.max(0, state.activation));
+    case 'symHardLimit':
+    case 'symSaturatedLinear':
+      return (Math.min(1, Math.max(-1, state.activation)) + 1) / 2;
     case 'linear':
     default:
       return (Math.tanh(state.activation) + 1) / 2;
