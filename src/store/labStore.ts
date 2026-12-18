@@ -10,7 +10,6 @@ import {
   builder,
   DATASETS,
   getDataset,
-  type Dataset,
   type ActivationName,
   type ForwardResult,
   type GradientBundle,
@@ -22,7 +21,7 @@ import {
 } from '../engine';
 import { getPreset, PRESETS } from '../engine/presets';
 
-export type PageId = 'dashboard' | 'builder' | 'simulator' | 'training' | 'xor' | 'learning';
+export type PageId = 'dashboard' | 'builder' | 'custom' | 'simulator' | 'training' | 'xor' | 'learning';
 
 export type TrainingStatus = 'idle' | 'running' | 'paused' | 'finished' | 'stopped';
 
@@ -35,6 +34,16 @@ export interface TrainingState {
   converged: boolean;
   message: string;
 }
+
+export interface SavedProblem {
+  id: string;
+  name: string;
+  spec: NetworkSpec;
+  samples: TrainingSample[];
+  previewInputs: number[];
+}
+
+export type SavedProblemDraft = Omit<SavedProblem, 'id'> & { id?: string };
 
 export interface UiState {
   sidebarOpen: boolean;
@@ -82,6 +91,8 @@ export interface LabStore {
   // ---- dataset + training configuration ----
   datasetId: string;
   samples: TrainingSample[];
+  savedProblems: SavedProblem[];
+  activeSavedProblemId: string | null;
   config: {
     learningRate: number;
     epochs: number;
@@ -116,6 +127,10 @@ export interface LabStore {
   initializeNetwork: () => void;
   loadPreset: (id: string) => void;
   loadDataset: (id: string) => void;
+  createSavedProblemFromNetwork: () => string;
+  saveProblem: (draft: SavedProblemDraft) => string;
+  loadSavedProblem: (id: string) => boolean;
+  deleteSavedProblem: (id: string) => void;
 
   selectNeuron: (id: string | null) => void;
   selectConnection: (id: string | null) => void;
@@ -170,6 +185,48 @@ export interface LabStore {
 
 const MAX_NEURONS = 64;
 const STORAGE_KEY = 'neural-lab.network.v1';
+const PROBLEMS_STORAGE_KEY = 'neural-lab.custom-problems.v1';
+
+const readSavedProblems = (): SavedProblem[] => {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(PROBLEMS_STORAGE_KEY) : null;
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((entry): SavedProblem[] => {
+      try {
+        if (!entry || typeof entry !== 'object') return [];
+        const value = entry as Record<string, unknown>;
+        const id = typeof value.id === 'string' ? value.id : '';
+        const name = typeof value.name === 'string' ? value.name : '';
+        const spec = builder.parseSpec(JSON.stringify(value.spec));
+        const samples = Array.isArray(value.samples) ? value.samples as TrainingSample[] : [];
+        if (!id || !name || samples.some((sample) => !Array.isArray(sample.inputs) || !Array.isArray(sample.target))) return [];
+        return [{
+          id,
+          name,
+          spec,
+          samples: samples.map((sample) => ({ label: sample.label, inputs: [...sample.inputs], target: [...sample.target] })),
+          previewInputs: Array.isArray(value.previewInputs) ? value.previewInputs.map(Number) : [],
+        }];
+      } catch {
+        return [];
+      }
+    });
+  } catch {
+    return [];
+  }
+};
+
+const writeSavedProblems = (problems: SavedProblem[]): void => {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(PROBLEMS_STORAGE_KEY, JSON.stringify(problems));
+  } catch {
+    // Keep the current session usable when browser storage is unavailable.
+  }
+};
+
+const customProblemId = (id: string): boolean => id.startsWith('custom:');
 
 /**
  * Learning rate a hard Step(0/1) network can actually be trained with. A smooth neuron
@@ -306,6 +363,22 @@ export const useLab = create<LabStore>()((set, get) => {
     });
   };
 
+  const persistActiveProblemSpec = (spec: NetworkSpec): SavedProblem[] | null => {
+    const { datasetId, savedProblems } = get();
+    if (!customProblemId(datasetId)) return null;
+    const next = savedProblems.map((problem) => problem.id === datasetId ? { ...problem, spec } : problem);
+    if (next.some((problem, index) => problem !== savedProblems[index])) writeSavedProblems(next);
+    return next;
+  };
+
+  const persistActiveProblemInputs = (inputs: number[]): SavedProblem[] | null => {
+    const { datasetId, savedProblems } = get();
+    if (!customProblemId(datasetId)) return null;
+    const next = savedProblems.map((problem) => problem.id === datasetId ? { ...problem, previewInputs: [...inputs] } : problem);
+    if (next.some((problem, index) => problem !== savedProblems[index])) writeSavedProblems(next);
+    return next;
+  };
+
   /** Run one training chunk (up to `steps` epochs) and publish the results. */
   const runChunk = (steps: number): void => {
     const state = get();
@@ -320,6 +393,8 @@ export const useLab = create<LabStore>()((set, get) => {
     if (!last) return;
 
     const engine = session.network;
+    const trainedSpec = engine.toSpec();
+    const savedProblems = persistActiveProblemSpec(trainedSpec);
     const history = session.history.map((point) => point);
     const demoInputs = last.demo.inputs.length ? last.demo.inputs : state.inputs;
     const safeInputs = demoInputs.length
@@ -333,8 +408,9 @@ export const useLab = create<LabStore>()((set, get) => {
     const weightSeries = state.weightSeries.concat(appendedWeights).slice(-1200);
 
     set({
-      spec: engine.toSpec(),
+      spec: trainedSpec,
       engine,
+      ...(savedProblems ? { savedProblems } : {}),
       session,
       history,
       rows: session.scoreboard(),
@@ -486,7 +562,8 @@ export const useLab = create<LabStore>()((set, get) => {
     const wantedInputs = samples[0].inputs.length;
     const wantedOutputs = samples[0].target.length;
     if (engine.inputNeuronIds.length === wantedInputs && engine.outputNeuronIds.length === wantedOutputs) return;
-    const datasetName = availableDatasets.find((dataset) => dataset.id === datasetId)?.name ?? 'the loaded dataset';
+    const datasetName = get().savedProblems.find((problem) => problem.id === datasetId)?.name ??
+      availableDatasets.find((dataset) => dataset.id === datasetId)?.name ?? 'the loaded dataset';
     set({
       error: `The network now takes ${engine.inputNeuronIds.length} input(s) and produces ${engine.outputNeuronIds.length} output(s), but "${datasetName}" needs ${wantedInputs} and ${wantedOutputs}. Add a neuron back, or load a matching dataset.`,
     });
@@ -494,6 +571,7 @@ export const useLab = create<LabStore>()((set, get) => {
 
   const bootSamples = getDataset('xor').samples.map((s) => ({ ...s, inputs: [...s.inputs], target: [...s.target] }));
   const bootEngine = initialEngine();
+  const bootSavedProblems = readSavedProblems();
 
   return {
     spec: bootEngine.toSpec(),
@@ -514,6 +592,8 @@ export const useLab = create<LabStore>()((set, get) => {
 
     datasetId: 'xor',
     samples: bootSamples,
+    savedProblems: bootSavedProblems,
+    activeSavedProblemId: null,
     config: { ...defaultConfig },
 
     session: null,
@@ -546,6 +626,84 @@ export const useLab = create<LabStore>()((set, get) => {
 
     applySpec: (spec, options = {}) => rebuild(spec, { init: options.init, message: options.message }),
 
+    createSavedProblemFromNetwork: () => {
+      const { spec, engine } = get();
+      const blankSpec: NetworkSpec = {
+        ...spec,
+        name: spec.name || 'Custom Problem',
+        neurons: spec.neurons.map((neuron) => ({ ...neuron, bias: 0 })),
+        connections: spec.connections.map((connection) => ({ ...connection, weight: 0 })),
+      };
+      const inputs = new Array(engine.inputNeuronIds.length).fill(0);
+      const target = new Array(engine.outputNeuronIds.length).fill(0);
+      return get().saveProblem({
+        name: blankSpec.name,
+        spec: blankSpec,
+        samples: [{ inputs, target }],
+        previewInputs: inputs,
+      });
+    },
+
+    saveProblem: (draft) => {
+      const { savedProblems } = get();
+      const id = draft.id && savedProblems.some((problem) => problem.id === draft.id)
+        ? draft.id
+        : `custom:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      const spec = builder.parseSpec(JSON.stringify(draft.spec));
+      const name = draft.name.trim() || 'Custom Problem';
+      const inputCount = spec.layers.length ? builder.layerNeurons(spec, spec.layers[0].id).length : 0;
+      const outputCount = spec.layers.length ? builder.layerNeurons(spec, spec.layers[spec.layers.length - 1].id).length : 0;
+      const samples = draft.samples.map((sample, index) => {
+        if (sample.inputs.length !== inputCount || sample.target.length !== outputCount ||
+          [...sample.inputs, ...sample.target].some((value) => !Number.isFinite(value))) {
+          throw new Error(`Example ${index + 1} must contain ${inputCount} input(s) and ${outputCount} target value(s).`);
+        }
+        return { label: sample.label ?? `Example ${index + 1}`, inputs: [...sample.inputs], target: [...sample.target] };
+      });
+      const profile: SavedProblem = {
+        id,
+        name,
+        spec: { ...spec, name },
+        samples,
+        previewInputs: draft.previewInputs.length === inputCount ? [...draft.previewInputs] : [...(samples[0]?.inputs ?? new Array(inputCount).fill(0))],
+      };
+      const next = [...savedProblems.filter((problem) => problem.id !== id), profile];
+      writeSavedProblems(next);
+      set({ savedProblems: next, activeSavedProblemId: id, datasetId: id, samples, inputs: profile.previewInputs, error: null });
+      rebuild(profile.spec, { init: false, message: `Saved "${name}" and loaded its network and examples.` });
+      return id;
+    },
+
+    loadSavedProblem: (id) => {
+      const profile = get().savedProblems.find((problem) => problem.id === id);
+      if (!profile) {
+        set({ error: 'That saved custom problem is no longer available.' });
+        return false;
+      }
+      const samples = profile.samples.map((sample) => ({ label: sample.label, inputs: [...sample.inputs], target: [...sample.target] }));
+      const inputCount = profile.spec.neurons.filter((neuron) => neuron.layerId === profile.spec.layers[0]?.id).length;
+      const inputs = profile.previewInputs.length === inputCount
+        ? [...profile.previewInputs]
+        : [...(samples[0]?.inputs ?? new Array(inputCount).fill(0))];
+      set({
+        activeSavedProblemId: id,
+        datasetId: id,
+        samples,
+        inputs,
+        error: null,
+      });
+      rebuild(profile.spec, { init: false, message: `Loaded custom problem "${profile.name}".` });
+      return true;
+    },
+
+    deleteSavedProblem: (id) => {
+      const next = get().savedProblems.filter((problem) => problem.id !== id);
+      writeSavedProblems(next);
+      const active = get().activeSavedProblemId === id;
+      set({ savedProblems: next, ...(active ? { activeSavedProblemId: null } : {}) });
+      if (active) get().loadDataset('xor');
+    },
+
     initializeNetwork: () => {
       const { engine, config } = get();
       engine.initializeWeights({
@@ -573,6 +731,10 @@ export const useLab = create<LabStore>()((set, get) => {
     },
 
     loadDataset: (id) => {
+      if (customProblemId(id)) {
+        get().loadSavedProblem(id);
+        return;
+      }
       const dataset = getDataset(id);
       const sampleList: TrainingSample[] = dataset.samples.map((s) => ({
         label: s.label,
@@ -585,6 +747,7 @@ export const useLab = create<LabStore>()((set, get) => {
         engine.outputNeuronIds.length !== dataset.outputs;
       set({
         datasetId: id,
+        activeSavedProblemId: null,
         samples: sampleList,
         inputs: new Array(Math.max(1, dataset.inputs)).fill(0).map((_, i) => (i === 0 ? 1 : 0)),
         config: { ...get().config, threshold: get().config.threshold },
@@ -743,6 +906,10 @@ export const useLab = create<LabStore>()((set, get) => {
     },
 
     chooseTask: (datasetId) => {
+      if (customProblemId(datasetId)) {
+        get().loadSavedProblem(datasetId);
+        return;
+      }
       const dataset = getDataset(datasetId);
       const blueprint = TASK_BLUEPRINTS[dataset.id] ?? {
         sizes: [dataset.inputs, Math.max(2, dataset.inputs + 2), dataset.outputs],
@@ -927,7 +1094,8 @@ export const useLab = create<LabStore>()((set, get) => {
 
     setInputs: (values) => {
       const { engine } = get();
-      set({ inputs: values, lastForward: engine.forward(values) });
+      const savedProblems = persistActiveProblemInputs(values);
+      set({ inputs: values, lastForward: engine.forward(values), ...(savedProblems ? { savedProblems } : {}) });
     },
 
     runForward: (values) => {
@@ -935,9 +1103,11 @@ export const useLab = create<LabStore>()((set, get) => {
       const use = values ?? inputs;
       try {
         const forward = engine.forward(use);
+        const savedProblems = persistActiveProblemInputs(use);
         set({
           lastForward: forward,
           inputs: use,
+          ...(savedProblems ? { savedProblems } : {}),
           pulseToken: get().pulseToken + 1,
           rows: evaluate(engine, get().samples, config.threshold),
           training: { ...get().training, message: `Forward pass complete → ${forward.outputs.map((o) => o.toFixed(3)).join(', ')}` },
@@ -966,8 +1136,11 @@ export const useLab = create<LabStore>()((set, get) => {
     },
 
     startTraining: () => {
-      const { spec, samples, config, engine, datasetId } = get();
-      const dataset: Dataset = getDataset(datasetId);
+      const { spec, samples, config, engine, datasetId, savedProblems } = get();
+      const savedProblem = savedProblems.find((problem) => problem.id === datasetId);
+      const dataset = savedProblem
+        ? { name: savedProblem.name, inputs: savedProblem.samples[0]?.inputs.length ?? 0, outputs: savedProblem.samples[0]?.target.length ?? 0 }
+        : getDataset(datasetId);
       if (engine.inputNeuronIds.length !== dataset.inputs || engine.outputNeuronIds.length !== dataset.outputs) {
         set({
           error: `Architecture mismatch: "${dataset.name}" needs ${dataset.inputs} input and ${dataset.outputs} output neuron(s), but the network has ${engine.inputNeuronIds.length}/${engine.outputNeuronIds.length}.`,
@@ -998,7 +1171,7 @@ export const useLab = create<LabStore>()((set, get) => {
         minImprovement: XOR_CONFIG.session.minImprovement,
         stablePassesRequired: XOR_CONFIG.session.stablePassesRequired,
         minEpochsBeforePass: XOR_CONFIG.session.minEpochsBeforePass,
-        stopLoss: XOR_CONFIG.session.stopLoss,
+        stopLoss: savedProblem ? 0 : XOR_CONFIG.session.stopLoss,
       });
       weightTrack = buildWeightTrack(fresh);
       set({
@@ -1036,6 +1209,8 @@ export const useLab = create<LabStore>()((set, get) => {
       stopLoop();
       const state = get();
       const engine = state.session?.network ?? state.engine;
+      const trainedSpec = engine.toSpec();
+      const savedProblems = persistActiveProblemSpec(trainedSpec);
       set({
         training: {
           ...state.training,
@@ -1043,7 +1218,8 @@ export const useLab = create<LabStore>()((set, get) => {
           message: 'Training stopped. Weights keep their last values.',
         },
         engine,
-        spec: engine.toSpec(),
+        spec: trainedSpec,
+        ...(savedProblems ? { savedProblems } : {}),
         lastForward: engine.forward(state.inputs),
         rows: evaluate(engine, state.samples, state.config.threshold),
       });
@@ -1084,13 +1260,16 @@ export const useLab = create<LabStore>()((set, get) => {
       active?.run();
       const state = get();
       const engine = active?.network ?? state.engine;
+      const trainedSpec = engine.toSpec();
+      const savedProblems = persistActiveProblemSpec(trainedSpec);
       // Publish the whole run, not just the final weights: the verdict card and the
       // charts both read `history`, so "Run to completion" used to leave them empty.
       const history = active ? active.history.map((point) => point) : state.history;
       const epoch = active?.currentEpoch ?? state.training.epoch;
       set({
         engine,
-        spec: engine.toSpec(),
+        spec: trainedSpec,
+        ...(savedProblems ? { savedProblems } : {}),
         lastForward: engine.forward(state.inputs),
         rows: active ? active.scoreboard() : state.rows,
         history,
@@ -1196,4 +1375,4 @@ export const selectNeuronStates = (state: LabStore): Record<string, ForwardResul
 
 export const availableActivations = ACTIVATION_NAMES;
 export const availablePresets = PRESETS;
-export const availableDatasets = DATASETS;
+export const availableDatasets = DATASETS.filter((dataset) => dataset.id !== 'parity3' && dataset.id !== 'regression');
